@@ -8,8 +8,8 @@ const PluginEvent = {
   JUMP: 'jump-to-frame-jump'
 }
 
-const hooks = { file: null, pause: null, pos: null, posTimeout: null }
-const states = { sidebarVisible: false, fps: 0 }
+const states = { sidebarVisible: false, paused: false, fps: 0, fileId: 0 }
+let positionHook = null;
 
 function registerMenuItem() {
   const keybind = preferences.get("keybind");
@@ -30,84 +30,70 @@ function registerMenuItem() {
   );
 }
 
-function updateFPS() {
-  states.fps = Number(mpv.getString("current-tracks/video/demux-fps")) || 0;
-  if (states.fps <= 0)
-    states.fps = Number(mpv.getString("container-fps")) || 0;
+function getFPS() {
+  const fps = Number(mpv.getString("current-tracks/video/demux-fps"));
+  return fps > 0 ? fps : Number(mpv.getString("container-fps")) || 0;
 }
 
-function updateFrameData() {
-  sidebar.postMessage(PluginEvent.UPDATE, {
-    fps: states.fps,
+function frameData() {
+  return {
     frame: mpv.getString("estimated-frame-number"),
     time: mpv.getString("time-pos/full"),
-    paused: core.status.paused,
+    paused: states.paused
+  };
+}
+
+function setPaused(paused) {
+  states.paused = paused;
+  if (!paused) return;
+
+  // IINA's event.off() leaves the underlying mpv observer registered.
+  positionHook ??= event.on("mpv.time-pos.changed", () => {
+    if (states.sidebarVisible && states.paused)
+      sidebar.postMessage(PluginEvent.UPDATE, frameData());
   });
 }
 
-function fileLoaded() {
-  updateFPS();
-  updateFrameData();
-}
-
-function pauseChanged(paused) {
-  updateFrameData();
-
-  clearTimeout(hooks.posTimeout);
-
-  if (paused) {
-    hooks.pos ??= event.on("mpv.time-pos.changed", updateFrameData);
-  } else if (hooks.pos) {
-    hooks.posTimeout = setTimeout(() => {
-      event.off("mpv.time-pos.changed", hooks.pos);
-      hooks.pos = null;
-    }, 100);
-  }
-}
-
-function stopUpdating() {
-  if (hooks.pause) {
-    event.off("mpv.pause.changed", hooks.pause);
-    hooks.pause = null;
-  }
-
-  if (hooks.file) {
-    event.off("iina.file-loaded", hooks.file);
-    hooks.file = null;
-  }
-
-  clearTimeout(hooks.posTimeout);
-  if (hooks.pos) {
-    event.off("mpv.time-pos.changed", hooks.pos);
-    hooks.pos = null;
-  }
-}
-
-function startUpdating() {
-  updateFPS();
-  pauseChanged(core.status.paused)
-
-  hooks.pause ??= event.on("mpv.pause.changed", pauseChanged);
-  hooks.file ??= event.on("iina.file-loaded", fileLoaded);
+function initSidebar(fps = getFPS()) {
+  states.fps = fps;
+  setPaused(core.status.paused);
+  sidebar.postMessage(PluginEvent.INIT, {
+    ...frameData(),
+    fps,
+    fileId: states.fileId,
+    count: parseInt(mpv.getString("estimated-frame-count"), 10) || 0,
+    historyLimit: preferences.get("historyLimit"),
+    visibleItems: preferences.get("visibleItems"),
+    clipboardImport: preferences.get("clipboardImport"),
+    pasteShortcut: preferences.get("pasteShortcut"),
+    moveToTop: preferences.get("moveToTop")
+  });
 }
 
 event.on("iina.window-loaded", () => {
 
   sidebar.loadFile("src/sidebar.html");
 
+  event.on("iina.file-loaded", () => {
+    states.fileId++;
+    if (states.sidebarVisible) initSidebar();
+  });
+
+  event.on("mpv.container-fps.changed", () => {
+    if (!states.sidebarVisible) return;
+    const fps = getFPS();
+    if (fps !== states.fps) initSidebar(fps);
+  });
+
+  event.on("mpv.pause.changed", paused => {
+    if (!states.sidebarVisible) return;
+    setPaused(paused);
+    sidebar.postMessage(PluginEvent.UPDATE, frameData());
+  });
+
   sidebar.onMessage(PluginEvent.VISIBILITY, visible => {
     states.sidebarVisible = visible;
-    if (!visible) return stopUpdating();
-
-    startUpdating();
-
-    const countString = mpv.getString("estimated-frame-count");
-    sidebar.postMessage(PluginEvent.INIT, {
-      fps: states.fps,
-      count: parseInt(countString, 10) || 0,
-      frame: mpv.getString("estimated-frame-number"),
-      time: mpv.getString("time-pos/full")
-    });
+    if (visible) initSidebar();
   });
 
   sidebar.onMessage(PluginEvent.JUMP, (time) => {

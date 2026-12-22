@@ -35,12 +35,36 @@
     </div>
 
     <div class="section history-section">
-        <div class="section-title">Quick Access</div>
-        <div class="history" id="historyContainer">
-            <div class="empty-state">No jumps yet</div>
+        <div class="history-header">
+            <div class="section-title">Quick Access<span id="importCount"></span></div>
+            <button id="randomBtn" title="Jump to a random frame" hidden>⚄︎</button>
+            <button id="pasteBtn" title="Import from clipboard" hidden>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+                    <path d="M5 3H3v12h10V3h-2"/>
+                    <rect x="5" y="1" width="6" height="4" rx="1"/>
+                </svg>
+            </button>
+            <details id="actions">
+                <summary title="Quick Access options">•••</summary>
+                <div class="actions-menu">
+                    <button id="moveBtn" hidden>Move to Top</button>
+                    <button id="resetBtn">Reset History</button>
+                    <button id="returnBtn" hidden>Return to History</button>
+                </div>
+            </details>
         </div>
+        <div id="importError" role="alert" hidden></div>
+        <div id="filters" hidden>
+            <select id="preset" title="Preset"></select>
+            <select id="boundary" title="Range boundary">
+                <option value="start">Start</option>
+                <option value="end">End</option>
+            </select>
+        </div>
+        <div class="history" id="historyContainer"></div>
     </div>
 
+    <script src="parsers.js"></script>
     <script src="sidebar.js"></script>
 </body>
 </html>

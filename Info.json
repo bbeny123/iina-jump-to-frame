@@ -13,7 +13,12 @@
   "helpPage": "src/help.html",
   "preferencesPage": "src/preferences.html",
   "preferenceDefaults": {
-    "keybind": "Meta+g"
+    "keybind": "Meta+g",
+    "historyLimit": 10,
+    "visibleItems": 10,
+    "clipboardImport": true,
+    "pasteShortcut": true,
+    "moveToTop": true
   },
   "sidebarTab": {
     "name": "Jump"

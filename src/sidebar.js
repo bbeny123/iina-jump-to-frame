@@ -8,6 +8,17 @@ const els = {
   timeInput: document.getElementById('timeInput'),
   jumpBtn: document.getElementById('jumpBtn'),
 
+  randomBtn: document.getElementById('randomBtn'),
+  pasteBtn: document.getElementById('pasteBtn'),
+  actions: document.getElementById('actions'),
+  moveBtn: document.getElementById('moveBtn'),
+  resetBtn: document.getElementById('resetBtn'),
+  returnBtn: document.getElementById('returnBtn'),
+  importError: document.getElementById('importError'),
+  importCount: document.getElementById('importCount'),
+  filters: document.getElementById('filters'),
+  preset: document.getElementById('preset'),
+  boundary: document.getElementById('boundary'),
   history: document.getElementById('historyContainer')
 }
 
@@ -19,7 +30,7 @@ const PluginEvent = {
   JUMP: 'jump-to-frame-jump'
 }
 
-const states = { fps: null, playTimeout: null }
+const states = { fps: null, playTimeout: null, history: [], imported: null }
 
 function sanitizeInput(e, sanitizeFn) {
   const input = e.target;
@@ -34,6 +45,10 @@ function sanitizeInput(e, sanitizeFn) {
   }
 
   return clean;
+}
+
+function sanitizeFrameInput(frame) {
+  return frame.replace(/[^0-9]/g, '');
 }
 
 function sanitizeTimeInput(time) {
@@ -73,44 +88,121 @@ function formatTime(seconds) {
   return `${pad(h)}:${pad(m)}:${pad(s)}.${ms}`;
 }
 
-function addHistoryItem(frame, time) {
-  frame = parseInt(frame, 10) || 0;
-  time = time || "00:00:00.000";
-
-  if (els.history.querySelector('.empty-state'))
-    els.history.replaceChildren();
-
-  els.history.querySelector(`[data-frame="${frame}"]`)?.remove();
-
-  const div = document.createElement('div');
-  div.className = 'history-item';
-  div.dataset.frame = frame;
-  div.dataset.time = time;
-
-  div.innerHTML = `
-    <span class="history-frame">Frame ${frame}</span>
-    <span class="history-time">${time}</span>
-  `;
-
-  els.history.prepend(div);
-  while (els.history.childElementCount > 10)
-    els.history.lastElementChild.remove();
+function setPosition(item, { frame, time }) {
+  frame ??= Math.round(parseTime(time) * states.fps);
+  time ??= formatTime(frame / states.fps);
+  item.dataset.frame = frame;
+  item.dataset.time = time;
+  item.firstElementChild.textContent = `Frame ${frame}`;
+  item.lastElementChild.textContent = time;
 }
 
-function recalculateHistory() {
-  const items = els.history.querySelectorAll('.history-item');
-
-  items.forEach(item => {
-    const frame = parseInt(item.dataset.frame, 10) || 0;
-    const newTime = formatTime(frame / states.fps);
-    item.dataset.time = newTime;
-
-    const timeSpan = item.querySelector('.history-time');
-    if (timeSpan) timeSpan.textContent = newTime;
-  });
+function createHistoryItem(point) {
+  const item = document.createElement('div');
+  item.className = 'history-item';
+  if (point.title) item.title = point.title;
+  item.innerHTML = '<span class="history-frame"></span><span class="history-time"></span>';
+  setPosition(item, point);
+  return item;
 }
 
-function updateFPS(newFps) {
+function renderList() {
+  const data = states.imported;
+  let points = data ? data.points : states.history;
+  if (data?.presets) {
+    const { ranges } = data.presets.get(+els.preset.value);
+    points = ranges.map(range => ({ frame: range[els.boundary.value] }));
+  }
+
+  els.importError.hidden = true;
+  els.importCount.textContent = data ? ` · ${points.length}` : '';
+  els.history.replaceChildren();
+  for (const point of points) els.history.append(createHistoryItem(point));
+  els.history.scrollTop = 0;
+  states.lastItem = null;
+}
+
+function setImport(data) {
+  states.imported = data;
+  els.moveBtn.hidden = els.returnBtn.hidden = !data;
+  els.resetBtn.textContent = data ? 'Reset List' : 'Reset History';
+  els.randomBtn.hidden = data?.type !== 'frames';
+  els.filters.hidden = !data?.presets;
+  els.preset.replaceChildren();
+  if (data) {
+    els.moveBtn.setAttribute('aria-pressed', String(states.moveToTop));
+    data.presets?.forEach(({ label }, id) => els.preset.add(new Option(label, id)));
+    els.boundary.value = 'start';
+  }
+  renderList();
+}
+
+function resetHistory() {
+  states.history = states.count > 0 && states.fps > 0
+    ? Array.from({ length: 5 }, (_, i) => ({ frame: Math.round(states.count * i / 4) }))
+    : [];
+  setImport(null);
+}
+
+function importText(text) {
+  let data;
+  try {
+    data = parseClipboard(text);
+  } catch (error) {
+    els.importError.textContent = error.message;
+    els.importError.hidden = false;
+    return;
+  }
+  setImport(data);
+}
+
+els.pasteBtn.addEventListener('click', async () => {
+  const fileId = states.fileId;
+  els.importError.hidden = true;
+  const text = await navigator.clipboard.readText().catch(() => null);
+  if (text !== null && fileId === states.fileId && !els.pasteBtn.hidden) importText(text);
+});
+
+function pasteInput(e, sanitize) {
+  const input = e.target;
+  const prefix = input.value.slice(0, input.selectionStart) + e.clipboardData.getData('text/plain');
+  const value = prefix + input.value.slice(input.selectionEnd);
+  const clean = sanitize(value);
+  if (value === clean) return;
+
+  // Replacing .value after a paste breaks WebKit's undo history.
+  e.preventDefault();
+  input.select();
+  document.execCommand('insertText', false, clean);
+  const pos = sanitize(prefix).length;
+  input.setSelectionRange(pos, pos);
+}
+
+document.addEventListener('paste', e => {
+  if (e.target === els.frameInput) return pasteInput(e, sanitizeFrameInput);
+  if (e.target === els.timeInput) return pasteInput(e, sanitizeTimeInput);
+  if (!states.clipboardImport || !states.pasteShortcut || els.pasteBtn.disabled) return;
+
+  e.preventDefault();
+  importText(e.clipboardData.getData('text/plain'));
+});
+
+els.preset.addEventListener('change', renderList);
+els.boundary.addEventListener('change', renderList);
+els.returnBtn.addEventListener('click', () => setImport(null));
+els.resetBtn.addEventListener('click', () => states.imported ? renderList() : resetHistory());
+els.moveBtn.addEventListener('click', () => {
+  els.moveBtn.setAttribute('aria-pressed', els.moveBtn.getAttribute('aria-pressed') !== 'true');
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('summary')) els.actions.open = false;
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') els.actions.open = false;
+});
+
+function updateFPS(newFps, fileChanged = false) {
   if (states.fps === newFps) return;
   states.fps = newFps;
 
@@ -123,10 +215,18 @@ function updateFPS(newFps) {
   els.frameInput.disabled = invalid;
   els.timeInput.disabled = invalid;
 
-  if (!invalid) recalculateHistory();
+  els.randomBtn.disabled = els.pasteBtn.disabled = invalid;
+
+  if (invalid || fileChanged) return;
+  for (const point of states.history) delete point.time;
+  const subtitles = states.imported?.type === 'srt';
+  for (const item of els.history.children) {
+    setPosition(item, subtitles ? { time: item.dataset.time } : { frame: +item.dataset.frame });
+  }
 }
 
 function doJump() {
+  if (els.jumpBtn.disabled) return;
   const time = sanitizeTimeInput(els.timeInput.value);
   const seconds = parseTime(time);
 
@@ -134,11 +234,18 @@ function doJump() {
 
   iina.postMessage(PluginEvent.JUMP, time);
 
-  addHistoryItem(els.frameInput.value, time);
+  if (states.imported) return;
+
+  const frame = +els.frameInput.value;
+  states.history = states.history.filter(item => item.frame !== frame);
+  states.history.unshift({ frame, time });
+  if (states.history.length > states.historyLimit) states.history.pop();
+
+  renderList();
 }
 
 els.frameInput.addEventListener('input', e => {
-  const value = sanitizeInput(e, inputValue => inputValue.replace(/[^0-9]/g, ''));
+  const value = sanitizeInput(e, sanitizeFrameInput);
 
   const frame = parseInt(value, 10) || 0;
   els.timeInput.value = formatTime(frame / states.fps);
@@ -153,27 +260,38 @@ els.timeInput.addEventListener('input', (e) => {
 
 els.jumpBtn.addEventListener('click', doJump);
 
-els.frameInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') doJump();
-});
-
-els.timeInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') doJump();
-});
+for (const input of [els.frameInput, els.timeInput]) {
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') doJump();
+  });
+}
 
 els.history.addEventListener('click', (event) => {
   const item = event.target.closest('.history-item');
-  if (!item) return;
+  if (!item || els.jumpBtn.disabled) return;
 
   els.frameInput.value = item.dataset.frame;
   els.timeInput.value = item.dataset.time;
 
   doJump();
+  if (!states.imported) return;
+
+  item.classList.add('visited');
+  states.lastItem = item;
+  if (els.moveBtn.getAttribute('aria-pressed') === 'true') els.history.prepend(item);
 });
 
-iina.onMessage(PluginEvent.UPDATE, ({ fps: newFps, frame, time, paused }) => {
-  updateFPS(newFps);
+els.randomBtn.addEventListener('click', () => {
+  const items = els.history.children;
+  let item;
+  do {
+    item = items[Math.floor(Math.random() * items.length)];
+  } while (items.length > 1 && item === states.lastItem);
+  item.click();
+  item.scrollIntoView({ block: 'nearest' });
+});
 
+function updatePosition({ frame, time, paused }) {
   clearTimeout(states.playTimeout);
   states.playTimeout = null;
 
@@ -191,18 +309,26 @@ iina.onMessage(PluginEvent.UPDATE, ({ fps: newFps, frame, time, paused }) => {
       states.playTimeout = null;
     }, 100);
   }
+}
 
-});
+iina.onMessage(PluginEvent.UPDATE, updatePosition);
 
-iina.onMessage(PluginEvent.INIT, ({ fps: newFps, count, frame, time }) => {
-  updateFPS(newFps);
+iina.onMessage(PluginEvent.INIT, ({ fps, frame, time, paused, ...settings }) => {
+  const changed = states.fileId !== settings.fileId;
+  Object.assign(states, settings);
+  updateFPS(fps, changed);
+  updatePosition({ frame, time, paused });
   els.frameInput.value = frame;
   els.timeInput.value = formatTime(parseFloat(time));
+  els.pasteBtn.hidden = !states.clipboardImport;
+  els.history.style.setProperty('--visible-items', states.visibleItems);
 
-  if (states.fps <= 0 || count <= 0 || els.history.querySelector('.history-item')) return;
-
-  Array.from({ length: 5 }, (_, i) => Math.round(count * (1 - (i / 4))))
-     .forEach(f => addHistoryItem(f, formatTime(f / states.fps)));
+  if (changed || (!states.history.length && !states.imported)) return resetHistory();
+  if (states.history.length > states.historyLimit) {
+    states.history.length = states.historyLimit;
+    if (!states.imported) renderList();
+  }
+  if (!states.clipboardImport && states.imported) setImport(null);
 });
 
 document.addEventListener('visibilitychange', () => {

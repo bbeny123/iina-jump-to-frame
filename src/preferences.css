@@ -78,3 +78,8 @@ body {
         border-color: rgba(255, 69, 58, 0.4);
     }
 }
+
+.form-row input[type="number"] {
+    width: 64px;
+    margin-left: 6px;
+}

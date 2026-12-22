@@ -145,3 +145,28 @@ iina.preferences.get("keybind", keybind => {
     }
   });
 });
+
+const clipboardImport = document.getElementById('clipboardImport');
+const pasteShortcut = document.getElementById('pasteShortcut');
+const moveToTop = document.getElementById('moveToTop');
+
+function updateImportOptions() {
+  pasteShortcut.disabled = moveToTop.disabled = !clipboardImport.checked;
+}
+
+for (const key of ['historyLimit', 'visibleItems', 'clipboardImport', 'pasteShortcut', 'moveToTop']) {
+  const input = document.getElementById(key);
+  const checkbox = input.type === 'checkbox';
+
+  iina.preferences.get(key, value => {
+    if (checkbox) input.checked = value;
+    else input.value = value;
+    if (input === clipboardImport) updateImportOptions();
+  });
+
+  input.addEventListener('change', () => {
+    if (!checkbox) input.value = Math.max(+input.min, Math.floor(+input.value));
+    iina.preferences.set(key, checkbox ? input.checked : +input.value);
+    if (input === clipboardImport) updateImportOptions();
+  });
+}

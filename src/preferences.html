@@ -21,6 +21,19 @@
 
     <div class="info-box info">ⓘ Requires IINA restart to take effect</div>
 
+    <div class="form-row">
+        <label><b>Quick Access</b></label>
+        <label>Maximum history items <input type="number" id="historyLimit" min="5"></label>
+        <label>Maximum visible items <input type="number" id="visibleItems" min="1"></label>
+    </div>
+
+    <div class="form-row">
+        <label><b>Clipboard Import</b></label>
+        <label><input type="checkbox" id="clipboardImport"> Enable clipboard import</label>
+        <label><input type="checkbox" id="pasteShortcut"> Import with ⌘V in the sidebar</label>
+        <label><input type="checkbox" id="moveToTop"> Move clicked items to top</label>
+    </div>
+
     <script src="preferences.js"></script>
 </body>
 </html>
