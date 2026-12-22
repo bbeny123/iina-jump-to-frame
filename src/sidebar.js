@@ -88,9 +88,16 @@ function formatTime(seconds) {
   return `${pad(h)}:${pad(m)}:${pad(s)}.${ms}`;
 }
 
-function setPosition(item, { frame, time }) {
-  frame ??= Math.round(parseTime(time) * states.fps);
-  time ??= formatTime(frame / states.fps);
+function frameOf({ frame, time, preset }) {
+  if (preset == null) return frame ?? Math.round(parseTime(time) * states.fps);
+  const { count } = states;
+  return count <= 5 ? preset : Math.min(Math.round(count * preset / 4), count - 1);
+}
+
+function setPosition(item, point) {
+  const frame = frameOf(point);
+  const time = point.time ?? formatTime(frame / states.fps);
+  item.dataset.source = point.time == null ? 'frame' : 'time';
   item.dataset.frame = frame;
   item.dataset.time = time;
   item.firstElementChild.textContent = `Frame ${frame}`;
@@ -119,7 +126,7 @@ function renderList() {
   els.history.replaceChildren();
   for (const point of points) els.history.append(createHistoryItem(point));
   els.history.scrollTop = 0;
-  states.lastItem = null;
+  states.lastFrame = null;
 }
 
 function setImport(data) {
@@ -138,9 +145,8 @@ function setImport(data) {
 }
 
 function resetHistory() {
-  states.history = states.count > 0 && states.fps > 0
-    ? Array.from({ length: 5 }, (_, i) => ({ frame: Math.round(states.count * i / 4) }))
-    : [];
+  const count = states.fps > 0 ? states.count : 0;
+  states.history = Array.from({ length: Math.min(count, 5) }, (_, preset) => ({ preset }));
   setImport(null);
 }
 
@@ -211,14 +217,13 @@ function updateFPS(newFps, fileChanged = false) {
   els.currentFps.textContent = invalid ? 'N/A' : +newFps.toFixed(3);
   els.errorMsg.style.display = invalid ? 'block' : 'none';
   els.currentFps.classList.toggle('error', invalid);
-  els.jumpBtn.disabled = invalid;
   els.frameInput.disabled = invalid;
   els.timeInput.disabled = invalid;
 
   els.randomBtn.disabled = els.pasteBtn.disabled = invalid;
 
   if (invalid || fileChanged) return;
-  for (const point of states.history) delete point.time;
+  if (!states.imported) return renderList();
   const subtitles = states.imported?.type === 'srt';
   for (const item of els.history.children) {
     setPosition(item, subtitles ? { time: item.dataset.time } : { frame: +item.dataset.frame });
@@ -237,8 +242,8 @@ function doJump() {
   if (states.imported) return;
 
   const frame = +els.frameInput.value;
-  states.history = states.history.filter(item => item.frame !== frame);
-  states.history.unshift({ frame, time });
+  states.history = states.history.filter(point => frameOf(point) !== frame);
+  states.history.unshift(states.source === 'time' ? { time } : { frame });
   if (states.history.length > states.historyLimit) states.history.pop();
 
   renderList();
@@ -247,15 +252,17 @@ function doJump() {
 els.frameInput.addEventListener('input', e => {
   const value = sanitizeInput(e, sanitizeFrameInput);
 
-  const frame = parseInt(value, 10) || 0;
-  els.timeInput.value = formatTime(frame / states.fps);
+  states.source = 'frame';
+  els.jumpBtn.disabled = !value;
+  els.timeInput.value = value ? formatTime(+value / states.fps) : '';
 });
 
 els.timeInput.addEventListener('input', (e) => {
   const value = sanitizeInput(e, sanitizeTimeInput);
 
-  const seconds = parseTime(value);
-  els.frameInput.value = Math.round(seconds * states.fps);
+  states.source = 'time';
+  els.jumpBtn.disabled = !/\d/.test(value);
+  els.frameInput.value = els.jumpBtn.disabled ? '' : Math.round(parseTime(value) * states.fps);
 });
 
 els.jumpBtn.addEventListener('click', doJump);
@@ -268,7 +275,10 @@ for (const input of [els.frameInput, els.timeInput]) {
 
 els.history.addEventListener('click', (event) => {
   const item = event.target.closest('.history-item');
-  if (!item || els.jumpBtn.disabled) return;
+  if (!item || els.frameInput.disabled) return;
+
+  states.source = item.dataset.source;
+  els.jumpBtn.disabled = false;
 
   els.frameInput.value = item.dataset.frame;
   els.timeInput.value = item.dataset.time;
@@ -276,17 +286,25 @@ els.history.addEventListener('click', (event) => {
   doJump();
   if (!states.imported) return;
 
-  item.classList.add('visited');
-  states.lastItem = item;
+  if (states.imported.type === 'frames') {
+    for (const row of els.history.querySelectorAll(`[data-frame="${item.dataset.frame}"]`))
+      row.classList.add('visited');
+  } else {
+    item.classList.add('visited');
+  }
+  states.lastFrame = item.dataset.frame;
   if (els.moveBtn.getAttribute('aria-pressed') === 'true') els.history.prepend(item);
 });
 
 els.randomBtn.addEventListener('click', () => {
-  const items = els.history.children;
-  let item;
-  do {
-    item = items[Math.floor(Math.random() * items.length)];
-  } while (items.length > 1 && item === states.lastItem);
+  let items = els.history.querySelectorAll('.history-item:not(.visited)');
+  if (!items.length) {
+    const rows = [...els.history.children];
+    for (const row of rows) row.classList.remove('visited');
+    items = rows.filter(row => row.dataset.frame !== states.lastFrame);
+    if (!items.length) items = rows;
+  }
+  const item = items[Math.floor(Math.random() * items.length)];
   item.click();
   item.scrollIntoView({ block: 'nearest' });
 });
@@ -318,8 +336,10 @@ iina.onMessage(PluginEvent.INIT, ({ fps, frame, time, paused, ...settings }) => 
   Object.assign(states, settings);
   updateFPS(fps, changed);
   updatePosition({ frame, time, paused });
+  states.source = 'time';
+  els.jumpBtn.disabled = els.frameInput.disabled;
   els.frameInput.value = frame;
-  els.timeInput.value = formatTime(parseFloat(time));
+  els.timeInput.value = formatTime(time);
   els.pasteBtn.hidden = !states.clipboardImport;
   els.history.style.setProperty('--visible-items', states.visibleItems);
 

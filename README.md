@@ -24,7 +24,7 @@ Access the **Jump to Frame** sidebar in two ways:
 
 To import a list of jump points, copy the text and click the clipboard icon or press <kbd>⌘</kbd> + <kbd>V</kbd> in the sidebar.
 
-- **Frames**: One frame number per line. Click the die to jump to a random frame.
+- **Frames**: One frame number per line. Click the die to jump to a random unvisited frame.
 - **Dynamic L5 (DV RPU)**: Paste the JSON, select a preset and jump to the start or end of each matching range.
 - **SRT**: Jump to the start of subtitles marked with `{\an8}`. Hover over a row to read the text.
 

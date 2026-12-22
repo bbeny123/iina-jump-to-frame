@@ -36,9 +36,10 @@ function getFPS() {
 }
 
 function frameData() {
+  const time = Number(mpv.getString("time-pos/full")) || 0;
   return {
-    frame: mpv.getString("estimated-frame-number"),
-    time: mpv.getString("time-pos/full"),
+    frame: Math.round(time * states.fps),
+    time,
     paused: states.paused
   };
 }
@@ -61,7 +62,7 @@ function initSidebar(fps = getFPS()) {
     ...frameData(),
     fps,
     fileId: states.fileId,
-    count: parseInt(mpv.getString("estimated-frame-count"), 10) || 0,
+    count: Math.round(Number(mpv.getString("duration/full")) * fps) || 0,
     historyLimit: preferences.get("historyLimit"),
     visibleItems: preferences.get("visibleItems"),
     clipboardImport: preferences.get("clipboardImport"),
